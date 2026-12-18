@@ -122,3 +122,17 @@ export interface UserProfile {
   sessionId?: string;
   appId?: string; 
 }
+
+export interface SavedReport {
+  id: string;
+  historyOwnerId: string;
+  savedAt: number;
+  matchDate: string;
+  format: 'PDF' | 'IMAGEN';
+  homeTeam: string;
+  awayTeam: string;
+  homeScore: number;
+  awayScore: number;
+  league?: string;
+  snapshot: MatchState;
+}

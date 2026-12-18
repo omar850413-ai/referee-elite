@@ -2,10 +2,10 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { signOut } from 'firebase/auth';
-import { doc, updateDoc, setDoc, getDoc } from 'firebase/firestore';
+import { doc, updateDoc, setDoc, getDoc, collection, query, where, deleteDoc } from 'firebase/firestore';
 
-import { useUser, useFirestore, useDoc, useMemoFirebase, useAuth, errorEmitter, FirestorePermissionError } from '@/firebase';
-import { MatchEvent, MatchState, Player, StaffMember, UserProfile } from '@/lib/types';
+import { useUser, useFirestore, useDoc, useCollection, useMemoFirebase, useAuth, errorEmitter, FirestorePermissionError } from '@/firebase';
+import { MatchEvent, MatchState, Player, SavedReport, StaffMember, UserProfile } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
 import { PdfReportView } from '@/components/report/PdfReportView';
 import { ReportView } from '@/components/report/ReportView';
@@ -41,7 +41,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
-import { Plus, Trash2, FileText, UserPlus, LogOut, Settings2, Mic, MicOff, AlertCircle, Image as ImageIcon, ShieldAlert, Clock, RotateCcw, ChevronLeft, ArrowRightLeft, Users, Pencil, Camera } from 'lucide-react';
+import { Plus, Trash2, FileText, UserPlus, LogOut, Settings2, Mic, MicOff, AlertCircle, Image as ImageIcon, ShieldAlert, Clock, RotateCcw, ChevronLeft, ArrowRightLeft, Users, Pencil, Camera, History, Calendar } from 'lucide-react';
 import { causalesAmarilla, causalesRoja, causalesStaff } from '@/lib/causales';
 import Link from 'next/link';
 import Tesseract from 'tesseract.js';
@@ -108,6 +108,7 @@ export default function Home() {
   const [showNamePrompt, setShowNamePrompt] = useState(false);
   const [tempFullName, setTempFullName] = useState('');
   const [scanTarget, setScanTarget] = useState<'starter' | 'substitute' | 'staff'>('starter');
+  const [previewReport, setPreviewReport] = useState<SavedReport | null>(null);
 
   const formatName = (rawName: string) => {
     const words = rawName.trim().replace(/\s+/g, ' ').split(' ');
@@ -297,6 +298,121 @@ export default function Home() {
     [user, firestore]
   );
   const { data: matchState, isLoading: isMatchLoading } = useDoc<MatchState>(matchRef);
+
+  const historyQuery = useMemoFirebase(
+    () => {
+      if (!firestore || isUserLoading || isProfileLoading || !user) return null;
+      const isSuperAdminUser = user.email === 'omar850413@gmail.com';
+      if (!isSuperAdminUser && !userProfile?.isApproved) return null;
+      return query(collection(firestore, 'matches'), where('historyOwnerId', '==', user.uid));
+    },
+    [firestore, isUserLoading, isProfileLoading, user, userProfile]
+  );
+  const { data: firestoreReports } = useCollection<SavedReport>(historyQuery);
+  const [localReports, setLocalReports] = useState<SavedReport[]>([]);
+
+  useEffect(() => {
+    if (!user) return;
+    try {
+      const cached = localStorage.getItem(`referee-elite-reports-${user.uid}`);
+      if (cached) setLocalReports(JSON.parse(cached));
+    } catch (e) {
+      console.warn('Error loading local report history:', e);
+    }
+  }, [user]);
+
+  const savedReports = React.useMemo(() => {
+    const map = new Map<string, SavedReport>();
+    localReports.forEach((r) => map.set(r.id, r));
+    (firestoreReports || []).forEach((r) => map.set(r.id, r));
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.matchDate !== b.matchDate) return (b.matchDate || '').localeCompare(a.matchDate || '');
+      return (b.savedAt || 0) - (a.savedAt || 0);
+    });
+  }, [firestoreReports, localReports]);
+
+  const groupedReports = React.useMemo(() => {
+    const groups = new Map<string, SavedReport[]>();
+    savedReports.forEach((report) => {
+      const key = report.matchDate || new Date(report.savedAt || Date.now()).toISOString().split('T')[0];
+      const existing = groups.get(key) || [];
+      existing.push(report);
+      groups.set(key, existing);
+    });
+    return Array.from(groups.entries());
+  }, [savedReports]);
+
+  const formatDateHeading = (dateStr: string) => {
+    if (!dateStr) return 'SIN FECHA';
+    const parts = dateStr.split('-').map(Number);
+    if (parts.length !== 3 || parts.some(isNaN)) return dateStr;
+    const d = new Date(parts[0], parts[1] - 1, parts[2]);
+    return d.toLocaleDateString('es-MX', {
+      weekday: 'long',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    }).toUpperCase();
+  };
+
+  const handleSaveReportToHistory = async (format: 'PDF' | 'IMAGEN') => {
+    if (!matchState || !user || !firestore) return;
+    const savedAt = Date.now();
+    const reportId = `${user.uid}_report_${savedAt}`;
+    const matchDate = matchState.matchInfo?.date || new Date(savedAt).toISOString().split('T')[0];
+    const cleanSnapshot: MatchState = JSON.parse(JSON.stringify(matchState));
+    const reportData: SavedReport = {
+      id: reportId,
+      historyOwnerId: user.uid,
+      savedAt,
+      matchDate,
+      format,
+      homeTeam: matchState.teamNames?.home || 'LOCAL',
+      awayTeam: matchState.teamNames?.away || 'VISITA',
+      homeScore: matchState.scores?.home ?? 0,
+      awayScore: matchState.scores?.away ?? 0,
+      league: matchState.matchInfo?.league || '',
+      snapshot: cleanSnapshot,
+    };
+
+    const nextLocal = [reportData, ...localReports.filter((r) => r.id !== reportId)];
+    setLocalReports(nextLocal);
+    try {
+      localStorage.setItem(`referee-elite-reports-${user.uid}`, JSON.stringify(nextLocal));
+    } catch (e) {
+      console.warn('Error caching report locally:', e);
+    }
+
+    try {
+      await setDoc(doc(firestore, 'matches', reportId), reportData);
+    } catch (err) {
+      console.warn('Firestore history save deferred:', err);
+    }
+
+    toast({
+      title: 'INFORME GUARDADO EN HISTORIAL',
+      description: `${reportData.homeTeam} VS ${reportData.awayTeam} (${format}) - ${matchDate}`,
+    });
+  };
+
+  const handleDeleteSavedReport = async (reportId: string) => {
+    if (!user || !window.confirm('¿Eliminar este informe guardado del historial?')) return;
+    const nextLocal = localReports.filter((r) => r.id !== reportId);
+    setLocalReports(nextLocal);
+    try {
+      localStorage.setItem(`referee-elite-reports-${user.uid}`, JSON.stringify(nextLocal));
+    } catch (e) {
+      console.warn('Error updating local report cache:', e);
+    }
+    if (firestore) {
+      try {
+        await deleteDoc(doc(firestore, 'matches', reportId));
+      } catch (err) {
+        console.warn('Error deleting saved report:', err);
+      }
+    }
+    toast({ title: 'INFORME ELIMINADO DEL HISTORIAL' });
+  };
 
   useEffect(() => {
     if (isUserLoading || isProfileLoading) return;
@@ -794,7 +910,22 @@ export default function Home() {
       <input id="camera-scan" type="file" accept="image/*" capture="environment" className="hidden" onChange={handleScanBatch} disabled={isScanning} />
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-sm pt-[env(safe-area-inset-top)]">
         <div className="max-w-5xl mx-auto px-3 sm:px-6 h-14 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-          <div />
+          <div className="flex justify-start">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setModal('history')}
+              className="font-black gap-1.5 uppercase text-amber-700 border-amber-400/60 bg-amber-50 hover:bg-amber-100 shadow-none rounded-xl h-9 px-2.5 sm:px-3 text-[11px] whitespace-nowrap"
+            >
+              <History className="h-4 w-4 shrink-0" />
+              <span className="hidden sm:inline">HISTORIAL</span>
+              {savedReports.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] leading-none">
+                  {savedReports.length}
+                </span>
+              )}
+            </Button>
+          </div>
           <Logo />
           <div className="flex justify-end">
             {isSuperAdmin && (
@@ -812,13 +943,20 @@ export default function Home() {
       <div className="max-w-5xl mx-auto px-3 sm:px-6 pt-3 pb-[calc(2rem+env(safe-area-inset-bottom))] space-y-4">
         
         <div className="flex flex-col gap-4 bg-white p-3 sm:p-4 rounded-2xl shadow-sm border border-slate-200/80">
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-2.5">
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
               <Button onClick={() => setModal('info')} className="bg-indigo-600 hover:bg-indigo-700 text-white font-black h-12 rounded-xl shadow-sm active:scale-[0.98] transition-transform uppercase text-xs sm:text-sm"><Settings2 className="h-5 w-5 mr-1.5 shrink-0" /> DATOS PARTIDO</Button>
               <Button onClick={() => { setTempIncidents(events.find(e => e.category === 'notes')?.message.replace('📝 ', '') || ''); setModal('incidents'); }} className="bg-rose-500 hover:bg-rose-600 text-white font-black h-12 rounded-xl shadow-sm active:scale-[0.98] transition-transform uppercase text-xs sm:text-sm"><AlertCircle className="h-5 w-5 mr-1.5 shrink-0" /> INCIDENTES</Button>
-              <Button onClick={() => setIsPdfReportOpen(true)} className="bg-slate-900 hover:bg-slate-800 text-white font-black h-12 rounded-xl shadow-sm active:scale-[0.98] transition-transform uppercase text-xs sm:text-sm">PDF</Button>
-              <Button onClick={() => setIsImageReportOpen(true)} className="bg-emerald-500 hover:bg-emerald-600 text-white font-black h-12 rounded-xl shadow-sm active:scale-[0.98] transition-transform uppercase text-xs sm:text-sm">IMAGEN</Button>
+              <Button onClick={() => { setPreviewReport(null); setIsPdfReportOpen(true); }} className="bg-slate-900 hover:bg-slate-800 text-white font-black h-12 rounded-xl shadow-sm active:scale-[0.98] transition-transform uppercase text-xs sm:text-sm">PDF</Button>
+              <Button onClick={() => { setPreviewReport(null); setIsImageReportOpen(true); }} className="bg-emerald-500 hover:bg-emerald-600 text-white font-black h-12 rounded-xl shadow-sm active:scale-[0.98] transition-transform uppercase text-xs sm:text-sm">IMAGEN</Button>
             </div>
+            <Button
+              onClick={() => setModal('history')}
+              className="w-full bg-amber-500 hover:bg-amber-600 text-white font-black h-11 rounded-xl shadow-sm active:scale-[0.98] transition-transform uppercase text-xs sm:text-sm gap-2"
+            >
+              <History className="h-4 w-4 shrink-0" />
+              HISTORIAL DE INFORMES GUARDADOS ({savedReports.length})
+            </Button>
           </div>
         </div>
 
@@ -1277,20 +1415,136 @@ export default function Home() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={isPdfReportOpen} onOpenChange={setIsPdfReportOpen}>
+      <Dialog open={modal === 'history'} onOpenChange={() => setModal(null)}>
+        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="font-black uppercase flex items-center gap-2 text-slate-900">
+              <History className="h-5 w-5 text-amber-500" />
+              HISTORIAL DE INFORMES ({savedReports.length})
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            {groupedReports.length === 0 ? (
+              <div className="text-center py-8 px-4 bg-slate-50 rounded-xl border border-dashed border-slate-200 space-y-2">
+                <Calendar className="h-8 w-8 text-slate-300 mx-auto" />
+                <p className="text-xs font-black uppercase text-slate-500">
+                  AÚN NO TIENES INFORMES GUARDADOS
+                </p>
+                <p className="text-xs text-slate-400">
+                  Cada vez que generes y descargues un PDF o una IMAGEN, se guardará aquí automáticamente ordenado por fecha.
+                </p>
+              </div>
+            ) : (
+              groupedReports.map(([dateStr, items]) => (
+                <div key={dateStr} className="space-y-2">
+                  <div className="sticky top-0 bg-slate-100 px-3 py-1.5 rounded-lg flex items-center justify-between border border-slate-200">
+                    <span className="text-[11px] font-black uppercase text-slate-700 flex items-center gap-1.5">
+                      <Calendar className="h-3.5 w-3.5 text-amber-600" />
+                      {formatDateHeading(dateStr)}
+                    </span>
+                    <span className="text-[10px] font-bold text-slate-500 uppercase">
+                      {items.length} {items.length === 1 ? 'informe' : 'informes'}
+                    </span>
+                  </div>
+                  <div className="space-y-2">
+                    {items.map((report) => (
+                      <div
+                        key={report.id}
+                        className="p-3 rounded-xl border border-slate-200 bg-white shadow-sm flex flex-col gap-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-1.5 mb-1">
+                              <span
+                                className={`text-[10px] font-black px-2 py-0.5 rounded-md text-white uppercase ${
+                                  report.format === 'PDF' ? 'bg-slate-900' : 'bg-emerald-600'
+                                }`}
+                              >
+                                {report.format}
+                              </span>
+                              <span className="text-[10px] font-bold text-slate-400">
+                                {new Date(report.savedAt).toLocaleTimeString('es-MX', {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                              {report.league && (
+                                <span className="text-[10px] font-bold text-indigo-600 uppercase truncate max-w-[140px]">
+                                  • {report.league}
+                                </span>
+                              )}
+                            </div>
+                            <p className="font-black uppercase text-sm text-slate-900">
+                              {report.homeTeam} {report.homeScore} - {report.awayScore} {report.awayTeam}
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => handleDeleteSavedReport(report.id)}
+                            className="h-8 w-8 text-red-500 hover:bg-red-50 shrink-0"
+                            aria-label="Eliminar informe"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => {
+                              setPreviewReport(report);
+                              setModal(null);
+                              setIsPdfReportOpen(true);
+                            }}
+                            className="bg-slate-900 hover:bg-slate-800 text-white font-black uppercase text-xs h-9 rounded-lg"
+                          >
+                            <FileText className="h-3.5 w-3.5 mr-1.5" /> VER PDF
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => {
+                              setPreviewReport(report);
+                              setModal(null);
+                              setIsImageReportOpen(true);
+                            }}
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white font-black uppercase text-xs h-9 rounded-lg"
+                          >
+                            <ImageIcon className="h-3.5 w-3.5 mr-1.5" /> VER IMAGEN
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={isPdfReportOpen} onOpenChange={(open) => { setIsPdfReportOpen(open); if (!open) setPreviewReport(null); }}>
         <DialogContent className="max-w-5xl h-[95vh] p-0 overflow-auto bg-transparent border-none">
           <DialogHeader className="sr-only">
             <DialogTitle>Vista Previa de Cédula PDF</DialogTitle>
           </DialogHeader>
-          <PdfReportView matchState={matchState} />
+          <PdfReportView
+            matchState={previewReport ? previewReport.snapshot : matchState}
+            onDownloaded={previewReport ? undefined : () => handleSaveReportToHistory('PDF')}
+          />
         </DialogContent>
       </Dialog>
-      <Dialog open={isImageReportOpen} onOpenChange={setIsImageReportOpen}>
+      <Dialog open={isImageReportOpen} onOpenChange={(open) => { setIsImageReportOpen(open); if (!open) setPreviewReport(null); }}>
         <DialogContent className="max-w-5xl h-[95vh] p-0 overflow-auto bg-transparent border-none">
           <DialogHeader className="sr-only">
             <DialogTitle>Vista Previa de Cédula Imagen</DialogTitle>
           </DialogHeader>
-          <ReportView matchState={matchState} />
+          <ReportView
+            matchState={previewReport ? previewReport.snapshot : matchState}
+            onDownloaded={previewReport ? undefined : () => handleSaveReportToHistory('IMAGEN')}
+          />
         </DialogContent>
       </Dialog>
 

@@ -10,6 +10,7 @@ import { numberToSpanishWords, parseTimeToMinutes } from '@/lib/utils';
 
 interface ReportViewProps {
   matchState: MatchState;
+  onDownloaded?: () => void;
 }
 
 const roleInitials: Record<string, string> = {
@@ -20,7 +21,7 @@ const roleInitials: Record<string, string> = {
   'MÉDICO': 'MED'
 };
 
-export function ReportView({ matchState }: ReportViewProps) {
+export function ReportView({ matchState, onDownloaded }: ReportViewProps) {
   const { scores, teamNames, matchInfo, events, lineups = { home: [], away: [] }, staff = { home: [], away: [] }, signatures = {} } = matchState;
   const reportRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -98,6 +99,7 @@ export function ReportView({ matchState }: ReportViewProps) {
       link.href = jpegUrl;
       link.download = `${teamNames.home}-VS-${teamNames.away}.jpg`.toUpperCase();
       link.click();
+      onDownloaded?.();
     } finally {
       document.body.removeChild(clone);
     }

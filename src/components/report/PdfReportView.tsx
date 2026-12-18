@@ -11,6 +11,7 @@ import { parseTimeToMinutes, numberToSpanishWords } from '@/lib/utils';
 
 interface PdfReportViewProps {
   matchState: MatchState;
+  onDownloaded?: () => void;
 }
 
 const roleInitials: Record<string, string> = {
@@ -21,7 +22,7 @@ const roleInitials: Record<string, string> = {
   'MÉDICO': 'MED'
 };
 
-export function PdfReportView({ matchState }: PdfReportViewProps) {
+export function PdfReportView({ matchState, onDownloaded }: PdfReportViewProps) {
   const { 
     matchInfo, 
     teamNames, 
@@ -126,6 +127,7 @@ export function PdfReportView({ matchState }: PdfReportViewProps) {
       
       pdf.addImage(imgData, 'PNG', 0, 0, imgWidth, imgHeight);
       pdf.save(`${teamNames.home}-VS-${teamNames.away}.pdf`.toUpperCase());
+      onDownloaded?.();
     } finally {
       document.body.removeChild(clone);
     }
