@@ -4,8 +4,9 @@
   "description": "Herramienta para asesores de árbitros de fútbol.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#0C4A6E",
+  "orientation": "portrait",
+  "background_color": "#f8fafc",
+  "theme_color": "#ffffff",
   "icons": [
     {
       "src": "/icon.png",

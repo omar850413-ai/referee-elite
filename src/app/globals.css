@@ -4,6 +4,7 @@
 
 @layer base {
   :root {
+    color-scheme: light;
     --background: 195 53% 96%;
     --foreground: 222.2 84% 4.9%;
     --card: 0 0% 100%;
@@ -53,10 +54,15 @@
   * {
     @apply border-border;
   }
+  html {
+    background-color: #f8fafc;
+    overscroll-behavior-y: contain;
+  }
   body {
     @apply bg-background text-foreground;
     font-family: 'Inter', sans-serif;
     touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
   input::-webkit-outer-spin-button,
   input::-webkit-inner-spin-button {

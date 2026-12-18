@@ -790,31 +790,34 @@ export default function Home() {
   const isSuperAdmin = user?.email === 'omar850413@gmail.com';
 
   return (
-    <div className="p-2 md:p-6 bg-slate-50 min-h-screen font-sans text-slate-900">
+    <div className="bg-slate-50 min-h-dvh font-sans text-slate-900">
       <input id="camera-scan" type="file" accept="image/*" capture="environment" className="hidden" onChange={handleScanBatch} disabled={isScanning} />
-      <div className="max-w-5xl mx-auto space-y-4">
-        
-        <div className="flex justify-between items-center py-6">
-          <div className="flex-1"></div>
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-sm pt-[env(safe-area-inset-top)]">
+        <div className="max-w-5xl mx-auto px-3 sm:px-6 h-14 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+          <div />
           <Logo />
-          <div className="flex-1 flex justify-end">
+          <div className="flex justify-end">
             {isSuperAdmin && (
               <Link href="/admin">
-                <Button variant="outline" size="sm" className="font-black gap-2 uppercase text-primary border-primary shadow-sm">
-                  <ShieldAlert className="h-4 w-4" /> PANEL DE CONTROL
+                <Button variant="outline" size="sm" className="font-black gap-1.5 uppercase text-primary border-primary/40 bg-primary/5 hover:bg-primary/10 shadow-none rounded-xl h-9 px-2.5 sm:px-3 text-[11px] whitespace-nowrap">
+                  <ShieldAlert className="h-4 w-4 shrink-0" />
+                  <span className="hidden sm:inline">PANEL DE CONTROL</span>
+                  <span className="sm:hidden">PANEL</span>
                 </Button>
               </Link>
             )}
           </div>
         </div>
-
-        <div className="flex flex-col gap-4 bg-white p-4 rounded-xl shadow-sm border">
+      </header>
+      <div className="max-w-5xl mx-auto px-3 sm:px-6 pt-3 pb-[calc(2rem+env(safe-area-inset-bottom))] space-y-4">
+        
+        <div className="flex flex-col gap-4 bg-white p-3 sm:p-4 rounded-2xl shadow-sm border border-slate-200/80">
           <div className="flex flex-col gap-3">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <Button onClick={() => setModal('info')} className="bg-indigo-600 text-white font-black h-12 shadow-md uppercase"><Settings2 className="h-5 w-5 mr-2" /> DATOS PARTIDO</Button>
-              <Button onClick={() => { setTempIncidents(events.find(e => e.category === 'notes')?.message.replace('📝 ', '') || ''); setModal('incidents'); }} className="bg-rose-500 text-white font-black h-12 shadow-md uppercase"><AlertCircle className="h-5 w-5 mr-2" /> INCIDENTES</Button>
-              <Button onClick={() => setIsPdfReportOpen(true)} className="bg-slate-900 text-white font-black h-12 shadow-md uppercase">PDF</Button>
-              <Button onClick={() => setIsImageReportOpen(true)} className="bg-emerald-500 text-white font-black h-12 shadow-md uppercase">IMAGEN</Button>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+              <Button onClick={() => setModal('info')} className="bg-indigo-600 hover:bg-indigo-700 text-white font-black h-12 rounded-xl shadow-sm active:scale-[0.98] transition-transform uppercase text-xs sm:text-sm"><Settings2 className="h-5 w-5 mr-1.5 shrink-0" /> DATOS PARTIDO</Button>
+              <Button onClick={() => { setTempIncidents(events.find(e => e.category === 'notes')?.message.replace('📝 ', '') || ''); setModal('incidents'); }} className="bg-rose-500 hover:bg-rose-600 text-white font-black h-12 rounded-xl shadow-sm active:scale-[0.98] transition-transform uppercase text-xs sm:text-sm"><AlertCircle className="h-5 w-5 mr-1.5 shrink-0" /> INCIDENTES</Button>
+              <Button onClick={() => setIsPdfReportOpen(true)} className="bg-slate-900 hover:bg-slate-800 text-white font-black h-12 rounded-xl shadow-sm active:scale-[0.98] transition-transform uppercase text-xs sm:text-sm">PDF</Button>
+              <Button onClick={() => setIsImageReportOpen(true)} className="bg-emerald-500 hover:bg-emerald-600 text-white font-black h-12 rounded-xl shadow-sm active:scale-[0.98] transition-transform uppercase text-xs sm:text-sm">IMAGEN</Button>
             </div>
           </div>
         </div>
